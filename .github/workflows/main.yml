@@ -1,0 +1,66 @@
+name: main
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/rendercv/rendercv:latest
+      options: --user root
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - run: rendercv render cv.yaml
+      - name: Prepare Pages directory
+        if: github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p public
+          touch public/.nojekyll
+          PDF_FILE=$(ls rendercv_output/*.pdf | head -n 1)
+          cp "$PDF_FILE" public/
+          PDF_NAME=$(basename "$PDF_FILE")
+          cat <<EOF > public/index.html
+          <!DOCTYPE html>
+          <html lang="en">
+            <head>
+              <meta charset="utf-8">
+              <title>CV</title>
+              <meta http-equiv="refresh" content="0; url=${PDF_NAME}">
+            </head>
+            <body>
+              <p>Redirecting to <a href="${PDF_NAME}">CV</a>...</p>
+            </body>
+          </html>
+          EOF
+      - name: Upload Pages artifact
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v5.0.1
+        with:
+          path: public
+
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: render
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1
